@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>日英單字本</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <header>
@@ -14,14 +14,14 @@
     <button data-tab="list">單字庫</button>
     <button data-tab="review">字卡複習</button>
     <button data-tab="translate">翻譯</button>
-    <button data-tab="settings">備份與同步</button>
+    <button data-tab="settings">分類與備份</button>
   </nav>
 </header>
 
 <main>
   <section id="tab-add">
     <form id="lookupForm" class="row">
-      <select id="lang" aria-label="語言">
+      <select id="lang" aria-label="分類">
         <option value="ja">日文</option>
         <option value="en">英文</option>
       </select>
@@ -32,17 +32,18 @@
 
     <form id="editor" class="card" hidden>
       <div class="grid">
-        <label>單字<input id="fWord" required></label>
+        <label><span id="wordLabel">單字</span><input id="fWord" required></label>
         <label><span id="readingLabel">讀音（假名）</span><input id="fReading"></label>
         <label>詞性（自動判定，可修改）<select id="fPos"></select></label>
+        <label hidden>類型／標籤（可空白）<input id="fPosText"></label>
         <label id="transWrap">自動詞／他動詞
           <select id="fTrans">
             <option value="">—</option><option>自動詞</option><option>他動詞</option><option>自他動詞兩用</option>
           </select>
         </label>
       </div>
-      <label>中文意思<input id="fMeaning" placeholder="自動翻譯中…可自行修改"></label>
-      <label>英文釋義<textarea id="fGloss" rows="2"></textarea></label>
+      <label><span id="meaningLabel">中文意思</span><input id="fMeaning" placeholder="自動翻譯中…可自行修改"></label>
+      <label id="glossWrap">英文釋義<textarea id="fGloss" rows="2"></textarea></label>
       <label>例句／筆記<textarea id="fNote" rows="2"></textarea></label>
       <p id="guessNote" class="hint"></p>
       <div id="conjPreview"></div>
@@ -66,15 +67,17 @@
     <div class="row">
       <select id="rLang" aria-label="複習語言"><option value="">全部語言</option><option value="ja">日文</option><option value="en">英文</option></select>
       <select id="rDir" aria-label="出題方向"><option value="front">看單字想意思</option><option value="back">看意思想單字</option></select>
-      <select id="rScope" aria-label="範圍"><option value="due">今天到期</option><option value="all">全部單字</option></select>
+      <select id="rScope" aria-label="範圍"><option value="due">今天的排程</option><option value="all">加強練習（全部）</option></select>
       <button id="startReview" class="primary">開始複習</button>
     </div>
     <p id="reviewStatus" class="hint"></p>
     <div id="flashcard" class="card flashcard" tabindex="0" hidden></div>
     <div id="reviewBtns" class="row center" hidden>
-      <button id="btnForgot" class="bad">忘了（1）</button>
-      <button id="btnFlip">翻面（空白鍵）</button>
-      <button id="btnGood" class="good">記得（2）</button>
+      <button id="btnFlip">顯示答案（空白鍵）</button>
+      <button id="g1" class="grade bad">重來 (1)<small></small></button>
+      <button id="g2" class="grade">困難 (2)<small></small></button>
+      <button id="g3" class="grade good">良好 (3)<small></small></button>
+      <button id="g4" class="grade">簡單 (4)<small></small></button>
     </div>
   </section>
 
@@ -90,11 +93,26 @@
   </section>
 
   <section id="tab-settings" hidden>
+    <form class="card" id="deckForm">
+      <h2>自訂分類（其他語言或要背的東西）</h2>
+      <div class="row">
+        <input id="deckName" placeholder="分類名稱，例如：韓文、材料專有名詞" required>
+        <select id="deckCode" aria-label="發音與翻譯語言">
+          <option value="">一般知識（不翻譯）</option>
+          <option value="ko-KR">韓文</option><option value="fr-FR">法文</option><option value="de-DE">德文</option>
+          <option value="es-ES">西班牙文</option><option value="it-IT">義大利文</option><option value="th-TH">泰文</option>
+          <option value="vi-VN">越南文</option><option value="ru-RU">俄文</option><option value="zh-CN">簡體中文</option>
+        </select>
+        <button type="submit" class="primary">新增分類</button>
+      </div>
+      <div id="deckList"></div>
+    </form>
     <div class="card">
       <h2>備份</h2>
       <p class="hint">單字存在這個瀏覽器裡。清除瀏覽資料會一併刪除，請定期匯出或同步到 GitHub。</p>
       <div class="row">
-        <button id="exportBtn">匯出 JSON</button>
+        <button id="csvBtn" type="button">匯出 CSV（Excel／Anki）</button>
+        <button id="exportBtn" type="button">匯出 JSON（完整備份）</button>
         <label class="filebtn">匯入 JSON<input type="file" id="importFile" accept=".json" hidden></label>
       </div>
     </div>
@@ -119,7 +137,9 @@
 <div id="toast" role="status" hidden></div>
 
 <script src="data/jmdict-common.js"></script>
-<script src="conjugate.js"></script>
-<script src="app.js"></script>
+<script src="conjugate.js?v=2"></script>
+<script src="scheduler.js?v=2"></script>
+<script src="csv.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

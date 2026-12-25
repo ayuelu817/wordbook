@@ -5,9 +5,11 @@
 ## 功能
 - 查詢單字：自動判定詞性；日文動詞分自／他動詞、五段、上一段、下一段、サ變、カ變，並列出活用變化
 - 英文動詞列出三單、現在分詞、過去式、過去分詞
-- 字卡複習（間隔重複：1、3、7、14、30、90 天）、發音
+- 字卡複習：Anki 經典排程（SM-2 變體，預設參數；學習步驟 1／10 分鐘、畢業 1 天、簡單 4 天、ease 2.5、每日新卡 20、複習 200、凌晨 4 點換日）。未實作 FSRS、間隔隨機微調與 leech
+- 動詞／形容詞活用填空練習
+- 自訂分類：其他語言或任何要背的內容
 - 中／日／英翻譯
-- 匯出、匯入 JSON；可同步到自己的 GitHub 儲存庫
+- 匯出 CSV；匯出、匯入 JSON；可同步到自己的 GitHub 儲存庫
 
 ## 使用方式
 開啟 GitHub Pages 網址，或下載後直接雙擊 `index.html`。
@@ -24,7 +26,7 @@
 
 ## 開發
 ```
-node --test tests/conjugate.test.js
+node --test tests/conjugate.test.js tests/scheduler.test.js tests/csv.test.js
 python -I scripts/build_dict.py <jmdict-eng-common.json.zip> data/jmdict-common.js
 ```
 

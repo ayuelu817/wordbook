@@ -40,5 +40,20 @@ table.conj th { font-weight:400; color:var(--muted); width:40%; font-size:.85rem
 .flashcard .word { font-size:2.2rem; }
 .flashcard table { text-align:left; }
 .output { min-height:80px; white-space:pre-wrap; }
+.grade { display:flex; flex-direction:column; align-items:center; min-width:96px; }
+.grade small { color:var(--muted); }
+.quiz { width:100%; cursor:auto; text-align:left; }
+.quiz table.conj th { width:auto; white-space:nowrap; }
+.quiz input { min-width:0; padding:4px 8px; }
+.quiz button { padding:4px 8px; font-size:.85rem; white-space:nowrap; }
+.result { font-size:.9rem; overflow-wrap:anywhere; }
+.result.ok { color:var(--good); } .result.ng { color:var(--bad); } .result.answer { color:var(--accent); }
+@media (max-width:520px) {
+  .quiz tr { display:grid; grid-template-columns:1fr auto; border-bottom:1px solid var(--line); }
+  .quiz table.conj th, .quiz table.conj td { border:0; }
+  .quiz .result:empty { display:none; }
+  .quiz th { grid-column:1 / -1; }
+  .quiz td:nth-child(2) { grid-column:1; } .quiz td:nth-child(4) { grid-column:2; grid-row:2; } .quiz td:nth-child(3) { grid-column:1 / -1; }
+}
 footer { color:var(--muted); font-size:.75rem; padding-top:24px; padding-bottom:24px; }
 #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--text); color:var(--bg); padding:8px 16px; border-radius:8px; max-width:90vw; }

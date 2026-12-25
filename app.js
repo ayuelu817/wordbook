@@ -4,7 +4,7 @@
   const KEY = "wordbook.v1";
   const GH_KEY = "wordbook.github";
   const DAY = 86400000;
-  const BOX_DAYS = [0, 1, 3, 7, 14, 30, 90]; // Leitner 間隔
+  const STATS_KEY = "wordbook.stats";
 
   const POS = {
     v1: "動詞・一段", "v1-s": "動詞・一段（くれる型）",
@@ -32,7 +32,13 @@
   };
   let words = load(KEY, []); // 刪除的項目保留 deleted 標記，同步時才不會復活
   const persist = () => localStorage.setItem(KEY, JSON.stringify(words));
-  const alive = () => words.filter((w) => !w.deleted);
+  // 自訂分類和單字放在同一個陣列（kind: "deck"），匯出與同步就會一起帶走
+  const alive = () => words.filter((w) => !w.deleted && w.kind !== "deck");
+  const decks = () => words.filter((w) => !w.deleted && w.kind === "deck");
+  const BUILTIN = { ja: { name: "日文", code: "ja-JP" }, en: { name: "英文", code: "en-US" } };
+  const deckOf = (id) => BUILTIN[id] || words.map((w) => (w.id === id && w.kind === "deck" ? { name: w.word, code: w.code } : null)).find(Boolean) || { name: "其他", code: "" };
+  const isBuiltin = (id) => id === "ja" || id === "en";
+  const translateCode = (code) => (code === "zh-CN" ? "zh-CN" : code.split("-")[0]);
 
   function merge(a, b) {
     const map = new Map();
@@ -65,14 +71,14 @@
     if (!window.speechSynthesis) return toast("這個瀏覽器不支援發音");
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = lang === "ja" ? "ja-JP" : "en-US";
+    u.lang = deckOf(lang).code || "zh-TW";
     speechSynthesis.speak(u);
   }
   const speakBtn = (w) => el("button", { type: "button", "aria-label": "發音", onclick: (e) => { e.stopPropagation(); speak(w.reading && w.lang === "ja" ? w.reading : w.word, w.lang); } }, "🔊");
 
   function conjugationOf(w) {
     if (w.lang === "ja") return Conj.conjugate(w.word, w.reading, w.pos);
-    return w.pos === "verb" ? Conj.englishVerb(w.word) : null;
+    return w.lang === "en" && w.pos === "verb" ? Conj.englishVerb(w.word) : null;
   }
   function conjTable(w) {
     const c = conjugationOf(w);
@@ -80,7 +86,44 @@
     return el("div", {}, el("p", { class: "hint" }, c.group + "・活用變化"),
       el("table", { class: "conj" }, el("tbody", {}, ...c.forms.map((f) => el("tr", {}, el("th", {}, f.label), el("td", {}, f.value))))));
   }
-  const posName = (w) => (w.lang === "ja" ? POS[w.pos] : EN_POS[w.pos]) || w.pos || "未分類";
+  const posName = (w) => (w.lang === "ja" ? POS[w.pos] : w.lang === "en" ? EN_POS[w.pos] : null) || w.pos || (isBuiltin(w.lang) ? "未分類" : deckOf(w.lang).name);
+
+  // ---------- 活用變化填空 ----------
+  const clean = (s) => s.normalize("NFKC").trim().toLowerCase();
+  function quizTable(w) {
+    const c = conjugationOf(w);
+    if (!c) return null;
+    // 漢字寫法和假名寫法都算對
+    const byReading = w.lang === "ja" && w.reading ? Conj.conjugate(w.reading, w.reading, w.pos) : null;
+    const rows = c.forms.filter((f) => !["辞書形", "原形", "連體形"].includes(f.label)).map((f) => {
+      const alt = byReading?.forms.find((x) => x.label === f.label)?.value;
+      const accepted = [f.value, alt].filter(Boolean).flatMap((v) => [v, ...v.split(/[／\/]/)]).map(clean);
+      const input = el("input", { type: "text", "aria-label": f.label, autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
+      const result = el("span", { class: "result", "aria-live": "polite" });
+      const show = (cls, text) => { result.className = "result " + cls; result.textContent = text; };
+      const check = () => {
+        if (!input.value.trim()) return show("", "");
+        accepted.includes(clean(input.value)) ? show("ok", "✓ 正確") : show("ng", "✗ 再想想");
+      };
+      const reveal = () => show("answer", f.value + (alt && alt !== f.value ? `（${alt}）` : ""));
+      input.addEventListener("input", () => show("", ""));
+      input.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" || e.isComposing) return;
+        e.preventDefault();
+        check();
+      });
+      return { check, reveal, input, show,
+        tr: el("tr", {}, el("th", {}, f.label), el("td", {}, input), el("td", {}, result),
+          el("td", {}, el("button", { type: "button", onclick: reveal }, "看答案"))) };
+    });
+    return el("div", { class: "quiz", onclick: (e) => e.stopPropagation() },
+      el("p", { class: "hint" }, c.group + "・填填看（按 Enter 檢查）"),
+      el("table", { class: "conj" }, el("tbody", {}, ...rows.map((r) => r.tr))),
+      el("div", { class: "row center" },
+        el("button", { type: "button", onclick: () => rows.forEach((r) => r.check()) }, "對答案"),
+        el("button", { type: "button", onclick: () => rows.forEach((r) => r.reveal()) }, "全部看答案"),
+        el("button", { type: "button", onclick: () => rows.forEach((r) => { r.input.value = ""; r.show("", ""); }) }, "清除重寫")));
+  }
 
   // ---------- 翻譯 ----------
   async function getJSON(url, options) {
@@ -171,7 +214,7 @@
     lang: editorLang,
     word: $("fWord").value.trim(),
     reading: editorLang === "ja" ? $("fReading").value.trim() : "",
-    pos: $("fPos").value,
+    pos: isBuiltin(editorLang) ? $("fPos").value : $("fPosText").value.trim(),
     trans: $("transWrap").hidden ? "" : $("fTrans").value,
     meaning: $("fMeaning").value.trim(),
     gloss: $("fGloss").value.trim(),
@@ -180,7 +223,7 @@
 
   function refreshEditor() {
     const w = draft();
-    const isVerb = w.lang === "ja" ? Conj.isVerbTag(w.pos) : w.pos === "verb";
+    const isVerb = w.lang === "ja" ? Conj.isVerbTag(w.pos) : w.lang === "en" && w.pos === "verb";
     $("transWrap").hidden = !isVerb;
     const table = w.word ? conjTable(w) : null;
     $("conjPreview").replaceChildren(...(table ? [table] : []));
@@ -188,12 +231,20 @@
 
   function fillEditor(c, lang, options) {
     editorLang = lang;
-    const table = lang === "ja" ? POS : EN_POS;
+    const table = lang === "ja" ? POS : lang === "en" ? EN_POS : {};
+    const custom = !isBuiltin(lang);
+    $("fPos").parentElement.hidden = custom;
+    $("fPosText").parentElement.hidden = !custom;
+    $("fPosText").value = custom ? c.pos || "" : "";
+    $("glossWrap").hidden = custom;
+    $("wordLabel").textContent = custom ? "正面（要背的內容）" : "單字";
+    $("meaningLabel").textContent = custom ? "背面（意思／答案）" : "中文意思";
     const keys = [...new Set([...(options || []), c.pos, ...Object.keys(table)])].filter(Boolean);
     $("fPos").replaceChildren(el("option", { value: "" }, "未分類"), ...keys.map((k) => el("option", { value: k }, table[k] || k)));
     $("fWord").value = c.word || "";
     $("fReading").value = c.reading || "";
-    $("fReading").parentElement.hidden = lang !== "ja";
+    $("fReading").parentElement.hidden = lang === "en";
+    $("readingLabel").textContent = lang === "ja" ? "讀音（假名）" : "讀音／提示（可空白）";
     $("fPos").value = c.pos || "";
     $("fTrans").value = c.trans || "";
     $("fMeaning").value = c.meaning || "";
@@ -210,7 +261,9 @@
     $("guessNote").textContent = c.guessed ? "辭典沒有收錄這個詞，詞性是依語尾推測的，請確認。" : "";
     try {
       // 日文直接翻單字；英文釋義當備援
-      const zh = await translate(c.word, lang, "zh-TW");
+      const code = deckOf(lang).code;
+      if (!code) { $("fMeaning").placeholder = ""; return; } // 一般知識分類不翻譯
+      const zh = await translate(c.word, translateCode(code), "zh-TW");
       if (seq === lookupSeq && !$("fMeaning").value) { $("fMeaning").value = zh; }
     } catch {
       if (seq === lookupSeq) $("fMeaning").placeholder = "自動翻譯失敗，請自行輸入";
@@ -222,12 +275,17 @@
     const q = $("query").value.trim();
     if (!q) return;
     let lang = $("lang").value;
-    if (/[ぁ-ヿ一-鿿]/.test(q)) lang = "ja";
+    if (lang === "en" && /[ぁ-ヿ一-鿿]/.test(q)) lang = "ja";
     $("lang").value = lang;
     editingId = null;
     $("editor").hidden = true; // 避免查詢中誤存上一個單字
     $("editor").reset();
     $("fMeaning").placeholder = "自動翻譯中…可自行修改";
+    if (!isBuiltin(lang)) { // 自訂分類：沒有辭典，直接填卡片
+      $("candidates").replaceChildren();
+      chooseCandidate({ word: q, reading: "", pos: "", trans: "", gloss: "" }, lang);
+      return;
+    }
     $("candidates").replaceChildren(el("span", { class: "hint" }, "查詢中…"));
     const seq = ++lookupSeq;
     let list = [], failed = false;
@@ -272,10 +330,42 @@
     if (dup && !confirm("單字本已經有「" + data.word + "」，仍要再加一筆嗎？")) return;
     const old = words.find((w) => w.id === editingId);
     if (old) Object.assign(old, data, { updatedAt: now });
-    else words.push({ id: crypto.randomUUID(), ...data, box: 0, due: now, createdAt: now, updatedAt: now });
+    else words.push({ id: crypto.randomUUID(), ...data, createdAt: now, updatedAt: now });
     persist();
     toast((old ? "已更新：" : "已加入：") + data.word);
     resetEditor();
+  });
+
+  // ---------- 自訂分類 ----------
+  function renderDecks() {
+    const all = [...Object.entries(BUILTIN).map(([id, d]) => [id, d.name]), ...decks().map((d) => [d.id, d.word])];
+    for (const [id, withAll] of [["lang", false], ["filterLang", true], ["rLang", true]]) {
+      const select = $(id), current = select.value;
+      select.replaceChildren(...(withAll ? [el("option", { value: "" }, "全部分類")] : []), ...all.map(([v, name]) => el("option", { value: v }, name)));
+      if ([...select.options].some((o) => o.value === current)) select.value = current;
+    }
+    $("deckList").replaceChildren(...decks().map((d) => el("div", { class: "word-head" },
+      el("span", {}, `${d.word}（${alive().filter((w) => w.lang === d.id).length} 筆）`),
+      el("button", { type: "button", class: "bad", onclick: () => {
+        if (alive().some((w) => w.lang === d.id)) return toast("這個分類還有內容，請先刪除裡面的卡片");
+        Object.assign(d, { deleted: true, updatedAt: Date.now() });
+        persist();
+        renderDecks();
+      } }, "刪除"))));
+  }
+  $("deckForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = $("deckName").value.trim();
+    if (!name) return;
+    if (["日文", "英文", ...decks().map((d) => d.word)].includes(name)) return toast("已經有同名的分類");
+    const id = "deck-" + crypto.randomUUID();
+    words.push({ id, kind: "deck", word: name, code: $("deckCode").value, updatedAt: Date.now() });
+    persist();
+    renderDecks();
+    $("deckForm").reset();
+    $("lang").value = id;
+    resetEditor();
+    toast("已新增分類：" + name);
   });
 
   // ---------- 單字庫 ----------
@@ -290,12 +380,13 @@
       el("div", { class: "word-head" },
         el("div", {},
           el("div", { class: "word" }, w.word, w.reading && w.reading !== w.word ? el("span", { class: "reading" }, w.reading) : null),
+          isBuiltin(w.lang) ? null : el("span", { class: "badge" }, deckOf(w.lang).name),
           el("span", { class: "badge" }, posName(w)),
           w.trans ? el("span", { class: "badge" }, w.trans) : null),
         speakBtn(w)),
       el("div", {}, w.meaning || ""),
       el("details", {}, el("summary", {}, "詳細內容與變化"),
-        el("div", { class: "output" }, [w.gloss, w.note].filter(Boolean).join("\n\n")), conjTable(w)),
+        el("div", { class: "output" }, [w.gloss, w.note].filter(Boolean).join("\n\n")), quizTable(w)),
       el("div", { class: "row end" },
         el("button", { type: "button", onclick: () => {
           editingId = w.id;
@@ -314,69 +405,100 @@
   $("search").addEventListener("input", renderList);
   $("filterLang").addEventListener("change", renderList);
 
-  // ---------- 字卡複習 ----------
-  let queue = [], flipped = false, done = 0;
+  // ---------- 字卡複習（Anki 排程） ----------
+  let session = null, current = null, flipped = false, waitTimer;
+
+  // 今天已經學了幾張新卡、複習了幾張（每台裝置各自計算）
+  function todayStats() {
+    const day = SRS.dayNumber(Date.now()), s = load(STATS_KEY, {});
+    return s.day === day ? s : { day, new: 0, review: 0 };
+  }
+  const reviewPool = () => alive().filter((w) => !session.lang || w.lang === session.lang);
 
   function startReview() {
-    const lang = $("rLang").value, now = Date.now();
-    queue = alive().filter((w) => (!lang || w.lang === lang) && ($("rScope").value === "all" || (w.due || 0) <= now));
-    for (let i = queue.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [queue[i], queue[j]] = [queue[j], queue[i]];
-    }
-    done = 0;
+    session = { lang: $("rLang").value, cram: $("rScope").value === "all", done: 0 };
+    if (session.cram) session.queue = reviewPool().sort(() => Math.random() - 0.5).map((w) => w.id);
+    nextCard();
+    if (current) $("flashcard").focus();
+  }
+
+  function nextCard() {
+    clearTimeout(waitTimer);
     flipped = false;
+    let counts = null;
+    if (session.cram) {
+      session.queue = session.queue.filter((id) => alive().some((w) => w.id === id));
+      current = words.find((w) => w.id === session.queue[0]) || null;
+    } else {
+      const picked = SRS.pick(reviewPool(), Date.now(), todayStats());
+      current = picked.card;
+      counts = picked.counts;
+    }
+    $("flashcard").hidden = $("reviewBtns").hidden = !current;
+    if (!current) {
+      $("reviewStatus").textContent = session.done ? `完成！這次作答 ${session.done} 次。` : "今天沒有到期的卡片了。想多練可以改選「加強練習」。";
+      return;
+    }
+    $("reviewStatus").textContent = counts
+      ? `新卡 ${counts.new}・學習中 ${counts.learning}・複習 ${counts.review}`
+      : `加強練習（不影響排程）：剩下 ${session.queue.length} 張`;
     renderCard();
-    if (queue.length) $("flashcard").focus();
   }
 
   function renderCard() {
-    const w = queue[0];
-    $("flashcard").hidden = $("reviewBtns").hidden = !w;
-    if (!w) {
-      $("reviewStatus").textContent = done ? `完成！這次複習了 ${done} 張。` : "沒有符合條件的單字。可改選「全部單字」。";
-      return;
-    }
-    $("reviewStatus").textContent = `剩下 ${queue.length} 張`;
-    $("btnForgot").disabled = $("btnGood").disabled = !flipped;
+    const w = current, now = Date.now();
+    $("btnFlip").hidden = flipped;
+    ["g1", "g2", "g3", "g4"].forEach((id, i) => {
+      const button = $(id);
+      button.hidden = !flipped || (session.cram && (i === 1 || i === 3));
+      button.querySelector("small").textContent = session.cram ? "" : SRS.label(SRS.stateOf(w), i + 1, now);
+    });
     const front = $("rDir").value === "front";
     const head = el("div", { class: "word" }, w.word);
     const prompt = front ? head : el("div", { class: "word" }, w.meaning || w.gloss || "（沒有意思）");
-    const answer = !flipped ? [el("p", { class: "hint" }, "點一下翻面")] : [
+    const answer = !flipped ? [el("p", { class: "hint" }, "點一下顯示答案")] : [
       front ? null : head,
       w.reading && w.reading !== w.word ? el("div", { class: "reading" }, w.reading) : null,
       el("div", {}, el("span", { class: "badge" }, posName(w)), w.trans ? el("span", { class: "badge" }, w.trans) : null),
       front ? el("div", {}, w.meaning || "") : null,
       el("div", { class: "output" }, [w.gloss, w.note].filter(Boolean).join("\n\n")),
       speakBtn(w),
-      conjTable(w),
+      quizTable(w),
     ];
     $("flashcard").replaceChildren(...[prompt, ...answer].filter(Boolean));
   }
 
-  function flip() { if (queue.length) { flipped = !flipped; renderCard(); } }
-  function grade(ok) {
-    if (!flipped || !queue.length) return;
-    const card = queue.shift();
-    const w = words.find((x) => x.id === card.id);
-    w.box = ok ? Math.min((w.box || 0) + 1, BOX_DAYS.length - 1) : 0;
-    w.due = Date.now() + BOX_DAYS[w.box] * DAY;
-    w.updatedAt = Date.now();
-    persist();
-    if (ok) done++; else queue.push(w);
-    flipped = false;
+  function flip() {
+    if (!current || flipped) return;
+    flipped = true;
     renderCard();
+  }
+  function grade(g) {
+    if (!flipped || !current) return;
+    if (session.cram) {
+      const id = session.queue.shift();
+      if (g === 1) session.queue.push(id);
+    } else {
+      const state = SRS.stateOf(current), now = Date.now(), stats = todayStats();
+      if (state.type === "new") stats.new++;
+      if (state.type === "review") stats.review++;
+      localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+      current.srs = SRS.answer(state, g, now);
+      current.updatedAt = now;
+      persist();
+    }
+    session.done++;
+    nextCard();
+    if (current) $("flashcard").focus();
   }
   $("startReview").addEventListener("click", startReview);
   $("flashcard").addEventListener("click", flip);
   $("btnFlip").addEventListener("click", flip);
-  $("btnGood").addEventListener("click", () => grade(true));
-  $("btnForgot").addEventListener("click", () => grade(false));
+  [1, 2, 3, 4].forEach((g) => $("g" + g).addEventListener("click", () => grade(g)));
   document.addEventListener("keydown", (e) => {
-    if ($("tab-review").hidden || !queue.length || /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(e.target.tagName)) return;
-    if (e.code === "Space") { e.preventDefault(); flip(); }
-    if (e.key === "1") grade(false);
-    if (e.key === "2") grade(true);
+    if ($("tab-review").hidden || !current || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA|BUTTON|SUMMARY)$/.test(e.target.tagName)) return;
+    if (e.code === "Space" || e.key === "Enter") { e.preventDefault(); flipped ? grade(3) : flip(); }
+    if (/^[1-4]$/.test(e.key) && !(session.cram && (e.key === "2" || e.key === "4"))) grade(Number(e.key));
   });
 
   // ---------- 翻譯頁 ----------
@@ -392,11 +514,19 @@
   });
 
   // ---------- 匯出／匯入 ----------
-  $("exportBtn").addEventListener("click", () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(words, null, 2)], { type: "application/json" }));
-    el("a", { href: url, download: `wordbook-backup-${new Date().toISOString().slice(0, 10)}.json` }).click();
+  function download(name, text, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    el("a", { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  const today = () => new Date().toLocaleDateString("sv"); // YYYY-MM-DD（本地時間）
+  $("csvBtn").addEventListener("click", () => {
+    const list = alive();
+    if (!list.length) return toast("還沒有單字可以匯出");
+    const rows = list.map((w) => [w.word, w.reading, w.meaning, posName(w), w.trans, w.gloss, w.note, deckOf(w.lang).name]);
+    download(`wordbook-${today()}.csv`, Csv.build([["單字", "讀音", "意思", "詞性", "自他動詞", "英文釋義", "筆記", "分類"], ...rows]), "text/csv;charset=utf-8");
   });
+  $("exportBtn").addEventListener("click", () => download(`wordbook-backup-${today()}.json`, JSON.stringify(words, null, 2), "application/json"));
   $("importFile").addEventListener("change", async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -405,6 +535,7 @@
       if (!Array.isArray(data)) throw new Error("格式不符");
       words = merge(words, data);
       persist();
+      renderDecks();
       toast(`匯入完成，目前共 ${alive().length} 個單字`);
     } catch { toast("匯入失敗：不是單字本的 JSON 檔"); }
     e.target.value = "";
@@ -437,6 +568,7 @@
     } catch (err) { if (err.status !== 404) throw err; }
     words = merge(words, remote);
     persist();
+    renderDecks();
     await getJSON(url, { method: "PUT", headers, body: JSON.stringify({ message: "sync words", content: b64encode(JSON.stringify(words, null, 1)), sha }) });
   }
   $("syncForm").addEventListener("submit", async (e) => {
@@ -461,6 +593,8 @@
     document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
     document.querySelectorAll("main > section").forEach((s) => (s.hidden = s.id !== "tab-" + name));
     if (name === "list") renderList();
+    if (name === "settings") renderDecks(); // 更新各分類筆數
   }
   $("tabs").addEventListener("click", (e) => { if (e.target.dataset.tab) showTab(e.target.dataset.tab); });
+  renderDecks();
 })();
