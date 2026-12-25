@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日英單字本</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>日英單字本</h1>
+  <nav id="tabs">
+    <button data-tab="add" class="active">新增單字</button>
+    <button data-tab="list">單字庫</button>
+    <button data-tab="review">字卡複習</button>
+    <button data-tab="translate">翻譯</button>
+    <button data-tab="settings">備份與同步</button>
+  </nav>
+</header>
+
+<main>
+  <section id="tab-add">
+    <form id="lookupForm" class="row">
+      <select id="lang" aria-label="語言">
+        <option value="ja">日文</option>
+        <option value="en">英文</option>
+      </select>
+      <input id="query" placeholder="輸入單字，例如：開ける、たべる、study" autocomplete="off">
+      <button type="submit" class="primary">查詢</button>
+    </form>
+    <div id="candidates" class="chips"></div>
+
+    <form id="editor" class="card" hidden>
+      <div class="grid">
+        <label>單字<input id="fWord" required></label>
+        <label><span id="readingLabel">讀音（假名）</span><input id="fReading"></label>
+        <label>詞性（自動判定，可修改）<select id="fPos"></select></label>
+        <label id="transWrap">自動詞／他動詞
+          <select id="fTrans">
+            <option value="">—</option><option>自動詞</option><option>他動詞</option><option>自他動詞兩用</option>
+          </select>
+        </label>
+      </div>
+      <label>中文意思<input id="fMeaning" placeholder="自動翻譯中…可自行修改"></label>
+      <label>英文釋義<textarea id="fGloss" rows="2"></textarea></label>
+      <label>例句／筆記<textarea id="fNote" rows="2"></textarea></label>
+      <p id="guessNote" class="hint"></p>
+      <div id="conjPreview"></div>
+      <div class="row end">
+        <button type="button" id="cancelEdit">清除</button>
+        <button type="submit" class="primary" id="saveBtn">加入單字本</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="tab-list" hidden>
+    <div class="row">
+      <input id="search" placeholder="搜尋單字、讀音或意思">
+      <select id="filterLang" aria-label="語言篩選"><option value="">全部</option><option value="ja">日文</option><option value="en">英文</option></select>
+    </div>
+    <p id="count" class="hint"></p>
+    <div id="wordList"></div>
+  </section>
+
+  <section id="tab-review" hidden>
+    <div class="row">
+      <select id="rLang" aria-label="複習語言"><option value="">全部語言</option><option value="ja">日文</option><option value="en">英文</option></select>
+      <select id="rDir" aria-label="出題方向"><option value="front">看單字想意思</option><option value="back">看意思想單字</option></select>
+      <select id="rScope" aria-label="範圍"><option value="due">今天到期</option><option value="all">全部單字</option></select>
+      <button id="startReview" class="primary">開始複習</button>
+    </div>
+    <p id="reviewStatus" class="hint"></p>
+    <div id="flashcard" class="card flashcard" tabindex="0" hidden></div>
+    <div id="reviewBtns" class="row center" hidden>
+      <button id="btnForgot" class="bad">忘了（1）</button>
+      <button id="btnFlip">翻面（空白鍵）</button>
+      <button id="btnGood" class="good">記得（2）</button>
+    </div>
+  </section>
+
+  <section id="tab-translate" hidden>
+    <div class="row">
+      <select id="tFrom" aria-label="來源語言"><option value="ja">日文</option><option value="en">英文</option><option value="zh-TW">中文</option></select>
+      <button id="swap" aria-label="交換語言">⇄</button>
+      <select id="tTo" aria-label="目標語言"><option value="zh-TW">中文</option><option value="ja">日文</option><option value="en">英文</option></select>
+    </div>
+    <textarea id="tInput" rows="5" placeholder="輸入要翻譯的文字"></textarea>
+    <div class="row end"><button id="doTranslate" class="primary">翻譯</button></div>
+    <div id="tOutput" class="card output"></div>
+  </section>
+
+  <section id="tab-settings" hidden>
+    <div class="card">
+      <h2>備份</h2>
+      <p class="hint">單字存在這個瀏覽器裡。清除瀏覽資料會一併刪除，請定期匯出或同步到 GitHub。</p>
+      <div class="row">
+        <button id="exportBtn">匯出 JSON</button>
+        <label class="filebtn">匯入 JSON<input type="file" id="importFile" accept=".json" hidden></label>
+      </div>
+    </div>
+    <form class="card" id="syncForm">
+      <h2>同步單字到 GitHub</h2>
+      <p class="hint">建議另建一個<strong>私人</strong>儲存庫放單字（公開儲存庫的內容任何人都看得到）。
+      到 GitHub → Settings → Developer settings → Fine-grained tokens，只授權那一個儲存庫的 Contents 讀寫權限。
+      Token 只存在這個瀏覽器，請勿在公用電腦使用。</p>
+      <label>儲存庫（帳號/名稱）<input id="ghRepo" placeholder="yourname/wordbook-data" autocomplete="off"></label>
+      <label>檔案路徑<input id="ghPath" value="words.json"></label>
+      <label>Token<input id="ghToken" type="password" autocomplete="off"></label>
+      <div class="row end">
+        <button type="button" id="forgetToken">移除 Token</button>
+        <button type="submit" class="primary">立即同步</button>
+      </div>
+      <p id="syncStatus" class="hint"></p>
+    </form>
+  </section>
+</main>
+
+<footer>日文辭典資料：<a href="https://www.edrdg.org/jmdict/j_jmdict.html">JMdict</a> © EDRDG（CC BY-SA 4.0）。英文資料：Wiktionary（CC BY-SA）。翻譯：Google 翻譯／MyMemory。</footer>
+<div id="toast" role="status" hidden></div>
+
+<script src="data/jmdict-common.js"></script>
+<script src="conjugate.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
